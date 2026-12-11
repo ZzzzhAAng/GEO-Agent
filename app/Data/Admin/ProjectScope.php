@@ -28,6 +28,31 @@ final class ProjectScope
         public readonly bool $canExportLeads = true,
     ) {}
 
+    /**
+     * 选中项目的品牌别名（AI 可见性分析用）。无选中项目或未配置时返回空列表，
+     * 由分析服务回退全局配置。
+     *
+     * @return list<string>
+     */
+    public function brandAliases(): array
+    {
+        return $this->selectedProject instanceof Project
+            ? $this->selectedProject->brandAliasList()
+            : [];
+    }
+
+    /**
+     * 选中项目的自有域名（AI 可见性分析用）。无选中项目时返回空列表。
+     *
+     * @return list<string>
+     */
+    public function ownedDomains(): array
+    {
+        return $this->selectedProject instanceof Project
+            ? $this->selectedProject->ownedDomainList()
+            : [];
+    }
+
     public static function unrestrictedAll(Collection $availableProjects): self
     {
         $projectIds = [];

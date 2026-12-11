@@ -20,6 +20,9 @@ class Project extends Model
         'name',
         'slug',
         'client_name',
+        'brand_name',
+        'brand_aliases',
+        'owned_domains',
         'description',
         'status',
         'is_default',
@@ -36,7 +39,80 @@ class Project extends Model
         return [
             'is_default' => 'boolean',
             'created_by_admin_id' => 'integer',
+            'brand_aliases' => 'array',
+            'owned_domains' => 'array',
         ];
+    }
+
+    /**
+     * AI 可见性分析使用的品牌别名：显式配置优先，其次品牌名，最后回退项目名与客户名。
+     *
+     * @return list<string>
+     */
+    public function brandAliasList(): array
+    {
+        $aliases = [];
+        foreach ([$this->brand_name, $this->name, $this->client_name] as $candidate) {
+            $candidate = trim((string) ($candidate ?? ''));
+            if ($candidate !== '' && mb_strlen($candidate) >= 2) {
+                $aliases[] = $candidate;
+            }
+        }
+        foreach ((array) ($this->brand_aliases ?? []) as $extra) {
+            $extra = trim((string) $extra);
+            if ($extra !== '' && mb_strlen($extra) >= 2) {
+                $aliases[] = $extra;
+            }
+        }
+
+        $seen = [];
+        $unique = [];
+        foreach ($aliases as $alias) {
+            $key = mb_strtolower($alias);
+            if (! isset($seen[$key])) {
+                $seen[$key] = true;
+                $unique[] = $alias;
+            }
+        }
+
+        return $unique;
+    }
+
+    /**
+     * AI 可见性分析使用的自有域名：显式配置优先，回退站点绑定的域名。
+     *
+     * @return list<string>
+     */
+    public function ownedDomainList(): array
+    {
+        $hosts = [];
+        foreach ((array) ($this->owned_domains ?? []) as $domain) {
+            $domain = strtolower(rtrim(trim((string) $domain), '.'));
+            if ($domain !== '' && ! in_array($domain, $hosts, true)) {
+                $hosts[] = $domain;
+            }
+        }
+
+        if ($hosts !== []) {
+            return $hosts;
+        }
+
+        foreach ($this->siteBindings as $binding) {
+            $candidate = null;
+            if ($binding->binding_type === ProjectSiteBinding::TYPE_HOSTED_SITE
+                && $binding->hostedSiteProfile !== null) {
+                $candidate = (string) $binding->hostedSiteProfile->hostname;
+            } elseif ($binding->binding_type === ProjectSiteBinding::TYPE_DISTRIBUTION_CHANNEL
+                && $binding->channel !== null) {
+                $candidate = (string) ($binding->channel->domain ?? '');
+            }
+            $candidate = strtolower(rtrim(trim($candidate), '.'));
+            if ($candidate !== '' && ! in_array($candidate, $hosts, true)) {
+                $hosts[] = $candidate;
+            }
+        }
+
+        return $hosts;
     }
 
     public function scopeActive(Builder $query): Builder

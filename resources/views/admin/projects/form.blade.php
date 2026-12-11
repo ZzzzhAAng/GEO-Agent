@@ -60,6 +60,35 @@
                 </fieldset>
 
                 <fieldset class="border-t border-gray-200 pt-7">
+                    <legend class="text-sm font-semibold text-gray-900">{{ __('admin.projects.section_brand') }}</legend>
+                    <p class="mt-1 text-sm text-gray-600">{{ __('admin.projects.section_brand_help') }}</p>
+                    <div class="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+                        <div>
+                            <label for="brand_name" class="block text-sm font-medium text-gray-700">{{ __('admin.projects.field_brand_name') }}</label>
+                            <input id="brand_name" name="brand_name" type="text"
+                                value="{{ old('brand_name', $project?->brand_name ?? '') }}"
+                                class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                                placeholder="{{ __('admin.projects.placeholder_brand_name') }}">
+                            <p class="mt-1 text-xs text-gray-500">{{ __('admin.projects.hint_brand_name') }}</p>
+                        </div>
+                        <div>
+                            <label for="brand_aliases" class="block text-sm font-medium text-gray-700">{{ __('admin.projects.field_brand_aliases') }}</label>
+                            <textarea id="brand_aliases" name="brand_aliases" rows="3"
+                                class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                                placeholder="{{ __('admin.projects.placeholder_brand_aliases') }}">{{ old('brand_aliases', implode("\n", (array) ($project?->brand_aliases ?? []))) }}</textarea>
+                            <p class="mt-1 text-xs text-gray-500">{{ __('admin.projects.hint_brand_aliases') }}</p>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label for="owned_domains" class="block text-sm font-medium text-gray-700">{{ __('admin.projects.field_owned_domains') }}</label>
+                            <textarea id="owned_domains" name="owned_domains" rows="3"
+                                class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                                placeholder="{{ __('admin.projects.placeholder_owned_domains') }}">{{ old('owned_domains', implode("\n", (array) ($project?->owned_domains ?? []))) }}</textarea>
+                            <p class="mt-1 text-xs text-gray-500">{{ __('admin.projects.hint_owned_domains') }}</p>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="border-t border-gray-200 pt-7">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <legend class="text-sm font-semibold text-gray-900">{{ __('admin.projects.section_sites') }}</legend>

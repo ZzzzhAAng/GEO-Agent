@@ -7,6 +7,7 @@ use App\Models\AiModel;
 use App\Models\AiVisibilityCompetitor;
 use App\Models\AiVisibilityCompetitorDetection;
 use App\Models\AiVisibilityRun;
+use App\Models\Project;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityCompetitorParser;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityConfigurationResolver;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityService;
@@ -57,7 +58,7 @@ class AiVisibilityCompetitorDetectionService
             if (AiVisibilityCompetitorDetection::query()->where('run_id', $runId)->exists()) {
                 return [];
             }
-            $source = AiVisibilityRun::query()->select('id', 'keyword', 'answer_text')
+            $source = AiVisibilityRun::query()->select('id', 'project_id', 'keyword', 'answer_text')
                 ->whereKey($runId)->where('status', AiVisibilityRun::STATUS_COMPLETED)
                 ->whereIn('provider_type', AiVisibilityRun::SAMPLE_PROVIDERS)
                 ->where('answer_text', '!=', '')->first();
@@ -75,8 +76,7 @@ class AiVisibilityCompetitorDetectionService
             if ($execution?->status === AiVisibilityRun::STATUS_RUNNING) {
                 throw new RuntimeException('ai_competitor_detection_outcome_unknown');
             }
-            $ownBrands = collect([config('geoflow.site_name'), config('geoflow.site_full_name')])
-                ->map(static fn ($name): string => trim((string) $name))->filter()->unique()->values()->all();
+            $ownBrands = $this->resolveOwnBrands($source);
             if ($execution?->status !== AiVisibilityRun::STATUS_COMPLETED) {
                 $identity = SystemAiIdentity::forVisibilityCollection();
                 $resolution = $this->configuration->modelResolution($identity, 'deepseek');
@@ -115,5 +115,34 @@ class AiVisibilityCompetitorDetectionService
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Resolve own-brand terms for a given run.
+     * Priority: project brand_name + brand_aliases > project name + client_name > global site config.
+     *
+     * @return list<string>
+     */
+    private function resolveOwnBrands(AiVisibilityRun $run): array
+    {
+        $projectId = $run->project_id;
+        if ($projectId !== null && $projectId > 0) {
+            $project = Project::query()
+                ->whereKey($projectId)
+                ->first(['id', 'name', 'client_name', 'brand_name', 'brand_aliases']);
+            if ($project !== null) {
+                $brands = $project->brandAliasList();
+                if ($brands !== []) {
+                    return $brands;
+                }
+            }
+        }
+
+        return collect([config('geoflow.site_name'), config('geoflow.site_full_name')])
+            ->map(static fn ($name): string => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 }
