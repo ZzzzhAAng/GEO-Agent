@@ -11,6 +11,7 @@ class AiVisibilityCompetitor extends Model
         'aliases',
         'is_active',
         'source',
+        'project_id',
     ];
 
     protected function casts(): array
