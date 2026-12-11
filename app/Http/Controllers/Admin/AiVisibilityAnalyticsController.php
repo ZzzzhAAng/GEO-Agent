@@ -176,8 +176,8 @@ class AiVisibilityAnalyticsController extends Controller
             'selectedRun' => $this->selectedRun($request, $projectScope, $scopedQuery),
             'aiVisibilityOverview' => $this->analytics->overview($filter),
             'keywordLibraries' => $admin->isClient() ? collect() : $this->keywordLibraries(),
-            'competitorReport' => Schema::hasTable('ai_visibility_competitors') && $projectScope->isUnrestrictedAll
-                ? $this->competitorReport->stats(30)
+            'competitorReport' => Schema::hasTable('ai_visibility_competitors')
+                ? $this->competitorReport->stats(30, $projectScope)
                 : null,
             'competitors' => Schema::hasTable('ai_visibility_competitors')
                 ? $competitorsQuery->lazyById(200)->collect()
@@ -239,10 +239,21 @@ class AiVisibilityAnalyticsController extends Controller
             ->values()
             ->all();
 
-        AiVisibilityCompetitor::query()->updateOrCreate(
-            ['name' => Str::limit(trim($data['name']), 120, '')],
-            ['aliases' => $aliases, 'is_active' => true, 'source' => 'manual'],
-        );
+        /** @var Admin $admin */
+        $admin = $request->user('admin');
+        $projectScope = app(ProjectContextResolver::class)->resolveScope($admin, $request);
+
+        $competitor = AiVisibilityCompetitor::query()->firstOrNew([
+            'name' => Str::limit(trim($data['name']), 120, ''),
+        ]);
+        $competitor->aliases = $aliases;
+        $competitor->is_active = true;
+        $competitor->source = 'manual';
+        if (! $competitor->exists) {
+            // 在具体项目视角下新增的竞品归属该项目；「全部项目」下保持全局(不归属)。
+            $competitor->project_id = $projectScope->selectedProjectId();
+        }
+        $competitor->save();
 
         return back()->with('message', __('admin.analytics.ai_visibility.competitors.saved'));
     }
