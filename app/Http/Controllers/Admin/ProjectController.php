@@ -121,6 +121,9 @@ class ProjectController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'slug' => ['nullable', 'string', 'max:80', 'regex:/^[a-zA-Z0-9_-]*$/'],
             'client_name' => ['nullable', 'string', 'max:120'],
+            'brand_name' => ['nullable', 'string', 'max:160'],
+            'brand_aliases' => ['nullable', 'string', 'max:2000'],
+            'owned_domains' => ['nullable', 'string', 'max:2000'],
             'description' => ['nullable', 'string', 'max:2000'],
             'primary_channel_id' => ['nullable', 'integer', 'min:1'],
             'channel_ids' => ['nullable', 'array'],
@@ -128,6 +131,8 @@ class ProjectController extends Controller
             'member_ids' => ['nullable', 'array'],
             'member_ids.*' => ['integer', 'min:1'],
         ]);
+
+        $payload = $this->normalizeBrandPayload($payload);
 
         try {
             $project = $this->projectService->createProject($admin, $payload);
@@ -240,12 +245,16 @@ class ProjectController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'slug' => ['nullable', 'string', 'max:80', 'regex:/^[a-zA-Z0-9_-]*$/'],
             'client_name' => ['nullable', 'string', 'max:120'],
+            'brand_name' => ['nullable', 'string', 'max:160'],
+            'brand_aliases' => ['nullable', 'string', 'max:2000'],
+            'owned_domains' => ['nullable', 'string', 'max:2000'],
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['nullable', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ARCHIVED])],
             'primary_channel_id' => ['nullable', 'integer', 'min:1'],
             'channel_ids' => ['nullable', 'array'],
             'channel_ids.*' => ['integer', 'min:1'],
         ]);
+        $payload = $this->normalizeBrandPayload($payload);
         $payload['channel_ids'] = $payload['channel_ids'] ?? [];
         if ($admin->usesAssignedProjectScope()) {
             $currentChannelIds = $project->distributionChannelIds();
@@ -428,5 +437,26 @@ class ProjectController extends Controller
             ->orderByRaw("CASE LOWER(COALESCE(role, 'admin')) WHEN 'admin' THEN 0 WHEN 'staff' THEN 1 WHEN 'client' THEN 2 ELSE 3 END")
             ->orderBy('username')
             ->get(['id', 'username', 'display_name', 'email', 'role', 'project_scope_mode', 'status']);
+    }
+
+    /**
+     * 将表单提交的 brand_aliases / owned_domains 文本（每行一条）转换为数组。
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function normalizeBrandPayload(array $payload): array
+    {
+        foreach (['brand_aliases', 'owned_domains'] as $field) {
+            if (array_key_exists($field, $payload)) {
+                $lines = preg_split('/[\r\n,]+/u', (string) ($payload[$field] ?? '')) ?: [];
+                $payload[$field] = array_values(array_filter(
+                    array_map('trim', $lines),
+                    static fn (string $v): bool => $v !== '',
+                ));
+            }
+        }
+
+        return $payload;
     }
 }

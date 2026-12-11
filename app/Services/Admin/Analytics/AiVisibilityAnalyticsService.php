@@ -54,8 +54,8 @@ class AiVisibilityAnalyticsService
             ];
         }
 
-        $brandAliases = $this->brandAliases();
-        $ownedHosts = $this->ownedHosts();
+        $brandAliases = $this->brandAliases($projectScope);
+        $ownedHosts = $this->ownedHosts($projectScope);
         $runs = AiVisibilityRun::query()
             ->with(['sources' => fn ($query) => $query
                 ->select($this->sourceColumns())
@@ -85,13 +85,13 @@ class AiVisibilityAnalyticsService
         $configuration = $this->configurationStatus();
 
         if (! Schema::hasTable('ai_visibility_runs') || ! Schema::hasTable('ai_visibility_sources')) {
-            return $this->emptyOverview(false, $start, $end, $configuration);
+            return $this->emptyOverview(false, $start, $end, $configuration, $filter->projectScope);
         }
 
         $periodRuns = $this->periodRunsQuery($start, $end, $filter);
         $runCount = (int) (clone $periodRuns)->count();
         if ($runCount === 0) {
-            return $this->emptyOverview(true, $start, $end, $configuration);
+            return $this->emptyOverview(true, $start, $end, $configuration, $filter->projectScope);
         }
 
         $completedRunCount = (int) (clone $periodRuns)
@@ -109,8 +109,8 @@ class AiVisibilityAnalyticsService
             ->orderBy('id')
             ->get();
 
-        $brandAliases = $this->brandAliases();
-        $ownedHosts = $this->ownedHosts();
+        $brandAliases = $this->brandAliases($filter->projectScope);
+        $ownedHosts = $this->ownedHosts($filter->projectScope);
         $analyzedRuns = $sampledRuns
             ->map(fn (AiVisibilityRun $run): array => $this->analyzeRun($run, $brandAliases, $ownedHosts))
             ->values();
@@ -145,7 +145,7 @@ class AiVisibilityAnalyticsService
                 'days' => $days,
             ],
             'brand' => [
-                'name' => $brandAliases[0] ?? 'GEOFlow',
+                'name' => $brandAliases[0] ?? config('geoflow.site_name', 'GEOFlow'),
                 'aliases' => $brandAliases,
                 'owned_hosts' => $ownedHosts,
             ],
@@ -240,10 +240,12 @@ class AiVisibilityAnalyticsService
     /**
      * @return array<string, mixed>
      */
-    private function emptyOverview(bool $ready, Carbon $start, Carbon $end, ?array $configuration = null): array
+    private function emptyOverview(bool $ready, Carbon $start, Carbon $end, ?array $configuration = null, ?ProjectScope $scope = null): array
     {
         $configuration ??= $this->configurationStatus();
         $days = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
+        $brandAliases = $this->brandAliases($scope);
+        $ownedHosts = $this->ownedHosts($scope);
 
         return [
             'ready' => $ready,
@@ -256,9 +258,9 @@ class AiVisibilityAnalyticsService
                 'days' => $days,
             ],
             'brand' => [
-                'name' => $this->brandAliases()[0] ?? 'GEOFlow',
-                'aliases' => $this->brandAliases(),
-                'owned_hosts' => $this->ownedHosts(),
+                'name' => $brandAliases[0] ?? config('geoflow.site_name', 'GEOFlow'),
+                'aliases' => $brandAliases,
+                'owned_hosts' => $ownedHosts,
             ],
             'kpis' => $this->emptyKpis(),
             'polling' => [
@@ -1248,12 +1250,26 @@ class AiVisibilityAnalyticsService
     /**
      * @return list<string>
      */
-    private function brandAliases(): array
+    private function brandAliases(?ProjectScope $scope = null): array
     {
+        // 优先使用 scope 中项目的配置（包含 brand_name / brand_aliases）
+        if ($scope !== null) {
+            $projectAliases = $scope->brandAliases();
+            if ($projectAliases !== []) {
+                $siteAliases = collect($projectAliases)
+                    ->filter(fn (string $alias): bool => $alias !== '' && mb_strlen($alias) >= 2);
+
+                return $siteAliases
+                    ->unique(fn (string $alias): string => Str::lower($alias))
+                    ->values()
+                    ->all();
+            }
+        }
+
+        // 回退：全局配置（无项目 scope 或项目未配置品牌）
         $siteAliases = collect([
             config('geoflow.site_name'),
             config('geoflow.site_full_name'),
-            'GEOFlow',
         ])
             ->map(fn (mixed $alias): string => trim((string) $alias))
             ->filter(fn (string $alias): bool => $alias !== '' && mb_strlen($alias) >= 2);
@@ -1272,12 +1288,29 @@ class AiVisibilityAnalyticsService
     /**
      * @return list<string>
      */
-    private function ownedHosts(): array
+    private function ownedHosts(?ProjectScope $scope = null): array
     {
-        return collect([
-            config('geoflow.site_url'),
-            config('app.url'),
-        ])
+        // 有项目 scope：优先用项目的 ownedDomainList()（含显式 owned_domains 或绑定域名）
+        if ($scope !== null) {
+            $projectDomains = $scope->ownedDomains();
+            if ($projectDomains !== []) {
+                return collect($projectDomains)
+                    ->map(fn (string $host): string => $this->normalizeHost($host))
+                    ->filter(fn (string $host): bool => $host !== '' && ! in_array($host, ['localhost', '127.0.0.1', '::1'], true))
+                    ->unique()
+                    ->values()
+                    ->all();
+            }
+        }
+
+        // 回退：只有全局视图或项目未配置域名时才用全局 site_url
+        $urls = [];
+        if ($scope === null || $scope->includesPrimarySite) {
+            $urls[] = config('geoflow.site_url');
+            $urls[] = config('app.url');
+        }
+
+        return collect($urls)
             ->map(fn (mixed $url): string => $this->normalizeHost((string) parse_url((string) $url, PHP_URL_HOST) ?: (string) $url))
             ->filter(fn (string $host): bool => $host !== '' && ! in_array($host, ['localhost', '127.0.0.1', '::1'], true))
             ->unique()
